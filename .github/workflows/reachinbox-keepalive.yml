@@ -1,0 +1,30 @@
+﻿name: reachinbox-keepalive
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Touch Upstash Redis (resets inactivity clock)
+        env:
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+        run: |
+          curl -fsS -H "Authorization: Bearer $UPSTASH_REDIS_REST_TOKEN" "$UPSTASH_REDIS_REST_URL/ping"
+          curl -fsS -H "Authorization: Bearer $UPSTASH_REDIS_REST_TOKEN" "$UPSTASH_REDIS_REST_URL/set/keepalive/$(date +%F)"
+      - name: Wake backend (Render + Neon see traffic)
+        run: curl -fsS --max-time 120 https://reachinbox-backend-ojb7.onrender.com/
+      - name: Dump Neon database
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y postgresql-client
+          pg_dump "$DATABASE_URL" -Fc -f reachinbox-$(date +%F).dump
+      - name: Store dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: reachinbox-db-backup
+          path: reachinbox-*.dump
+          retention-days: 30
